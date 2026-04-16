@@ -9,7 +9,8 @@ export function generateSchedule(
 ): DaySchedule[] {
   const schedule: DaySchedule[] = [];
   const team = config.team;
-  if (team.length === 0) return [];
+  const N = team.length;
+  if (N === 0) return [];
 
   let currentDate = startDate;
   const rotationStart = parseISO(config.rotationStartDate);
@@ -18,64 +19,41 @@ export function generateSchedule(
     const dateStr = format(currentDate, 'yyyy-MM-dd');
     const { isSpecial, name: holidayName } = isSpecialDay(currentDate, config.customHolidays);
     
+    // Use differenceInDays to get a stable index relative to the start date
     const dayIndex = differenceInDays(currentDate, rotationStart);
-    if (isNaN(dayIndex)) {
-      currentDate = addDays(currentDate, 1);
-      continue;
-    }
     
-    // We use a rotation cycle to pick people. 
-    // Since 2 people are on 24h duty every day, we can use (dayIndex * 2) % team.length
-    const dutyIdx1 = (dayIndex * 2) % team.length;
-    const dutyIdx2 = (dayIndex * 2 + 1) % team.length;
-    
-    const dutyPerson1 = team[dutyIdx1];
-    const dutyPerson2 = team[dutyIdx2];
-
-    // Who was on 24h duty yesterday?
-    const yesterday = addDays(currentDate, -1);
-    const yesterdayDayIndex = differenceInDays(yesterday, rotationStart);
-    let offIds: string[] = [];
-    if (!isNaN(yesterdayDayIndex)) {
-      const yDutyIdx1 = (yesterdayDayIndex * 2) % team.length;
-      const yDutyIdx2 = (yesterdayDayIndex * 2 + 1) % team.length;
-      offIds = [team[yDutyIdx1].id, team[yDutyIdx2].id];
-    }
-
     const shifts: Shift[] = [];
 
-    // 1. Assign 24h Duty
-    shifts.push({ employeeId: dutyPerson1.id, type: 'DUTY_24H' });
-    shifts.push({ employeeId: dutyPerson2.id, type: 'DUTY_24H' });
+    // We use a deterministic pattern based on (personIndex - dayIndex) % N
+    // This ensures every person follows the exact same sequence of roles, just shifted.
+    
+    // Define the role indices for a given day
+    const d1 = 0;
+    const d2 = Math.floor(N / 2);
+    
+    const off1 = (d1 - 1 + N) % N;
+    const off2 = (d2 - 1 + N) % N;
+    
+    const normal1 = (d1 + 1) % N;
+    const normal2 = (d2 + 1) % N;
 
-    // 2. Assign OFF for yesterday's duty people
-    offIds.forEach(id => {
-      // Only if they are not already assigned as duty today (shouldn't happen with 7 people and 2/day)
-      if (!shifts.find(s => s.employeeId === id)) {
-        shifts.push({ employeeId: id, type: 'OFF_AFTER_DUTY' });
-      }
-    });
+    team.forEach((employee, personIdx) => {
+      // Calculate the relative position in the rotation pattern
+      let k = (personIdx - dayIndex) % N;
+      if (k < 0) k += N;
 
-    // 3. Assign Normal Work (only on weekdays)
-    if (!isSpecial) {
-      // Need 2 more people for normal work
-      // Pick people who are not on duty and not off
-      let normalAssigned = 0;
-      // We pick them from the rotation sequence as well to be fair
-      for (let i = 0; i < team.length; i++) {
-        const idx = (dayIndex * 2 + 2 + i) % team.length;
-        const person = team[idx];
-        if (!shifts.find(s => s.employeeId === person.id) && normalAssigned < 2) {
-          shifts.push({ employeeId: person.id, type: 'NORMAL_WORK' });
-          normalAssigned++;
-        }
-      }
-    }
-
-    // 4. Everyone else is OFF
-    team.forEach(person => {
-      if (!shifts.find(s => s.employeeId === person.id)) {
-        shifts.push({ employeeId: person.id, type: 'OFF' });
+      if (k === d1 || k === d2) {
+        // 2 people always on 24h duty
+        shifts.push({ employeeId: employee.id, type: 'DUTY_24H' });
+      } else if (k === off1 || k === off2) {
+        // These people were on duty yesterday, so they get the day off
+        shifts.push({ employeeId: employee.id, type: 'OFF_AFTER_DUTY' });
+      } else if (!isSpecial && (k === normal1 || k === normal2)) {
+        // 2 people on normal work, but only on weekdays
+        shifts.push({ employeeId: employee.id, type: 'NORMAL_WORK' });
+      } else {
+        // Everyone else is off
+        shifts.push({ employeeId: employee.id, type: 'OFF' });
       }
     });
 
