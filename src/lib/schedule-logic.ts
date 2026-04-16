@@ -8,8 +8,8 @@ export function generateSchedule(
   config: ScheduleConfig
 ): DaySchedule[] {
   const schedule: DaySchedule[] = [];
-  const supervisors = config.team.filter(e => e.role === 'SUPERVISOR');
-  const rotating = config.team.filter(e => e.role === 'ROTATING');
+  const team = config.team;
+  if (team.length === 0) return [];
 
   let currentDate = startDate;
   const rotationStart = parseISO(config.rotationStartDate);
@@ -17,79 +17,86 @@ export function generateSchedule(
   while (currentDate <= endDate) {
     const dateStr = format(currentDate, 'yyyy-MM-dd');
     const { isSpecial, name: holidayName } = isSpecialDay(currentDate, config.customHolidays);
-    const dayIndex = differenceInDays(currentDate, rotationStart);
     
-    // Rotation logic: Every 3 days
-    // We use dayIndex to determine who is on duty
+    const dayIndex = differenceInDays(currentDate, rotationStart);
+    if (isNaN(dayIndex)) {
+      currentDate = addDays(currentDate, 1);
+      continue;
+    }
+    
+    // Rotation cycle every 3 days
     const rotationCycle = Math.floor(dayIndex / 3);
     
     const shifts: Shift[] = [];
 
+    // Check who was on 24h duty yesterday to give them the day off
+    const yesterday = addDays(currentDate, -1);
+    const { isSpecial: wasYesterdaySpecial } = isSpecialDay(yesterday, config.customHolidays);
+    let offIds: string[] = [];
+    
+    if (wasYesterdaySpecial) {
+      const yesterdayDayIndex = differenceInDays(yesterday, rotationStart);
+      const yesterdayRotationCycle = Math.floor(yesterdayDayIndex / 3);
+      // On special days, we pick 2 people for 24h duty
+      const offIdx1 = (yesterdayRotationCycle * 2) % team.length;
+      const offIdx2 = (yesterdayRotationCycle * 2 + 1) % team.length;
+      offIds = [team[offIdx1].id, team[offIdx2].id];
+    }
+
     if (isSpecial) {
-      // Weekend/Holiday Rule:
-      // 2 people on 24h duty
-      // These 2 get next day off
-      // 5 people share work
-      
-      // For simplicity, we'll pick 2 people from the rotating pool for 24h duty
-      // based on the rotation cycle
-      const dutyIndex1 = rotationCycle % rotating.length;
-      const dutyIndex2 = (rotationCycle + 1) % rotating.length;
-      
-      const dutyPerson1 = rotating[dutyIndex1];
-      const dutyPerson2 = rotating[dutyIndex2];
+      // Weekend/Holiday: 2 people 24h duty, 5 people normal work
+      const dutyIdx1 = (rotationCycle * 2) % team.length;
+      const dutyIdx2 = (rotationCycle * 2 + 1) % team.length;
 
-      shifts.push({ employeeId: dutyPerson1.id, type: 'DUTY_24H' });
-      shifts.push({ employeeId: dutyPerson2.id, type: 'DUTY_24H' });
-
-      // The other 3 rotating + 2 supervisors share work
-      // User said "5 người còn lại sẽ chia nhau làm việc mỗi ngày"
-      // I'll assign them as NORMAL_WORK for now
-      rotating.forEach((e, idx) => {
-        if (idx !== dutyIndex1 && idx !== dutyIndex2) {
-          shifts.push({ employeeId: e.id, type: 'NORMAL_WORK' });
+      team.forEach((employee, idx) => {
+        if (idx === dutyIdx1 || idx === dutyIdx2) {
+          shifts.push({ employeeId: employee.id, type: 'DUTY_24H' });
+        } else {
+          shifts.push({ employeeId: employee.id, type: 'NORMAL_WORK' });
         }
       });
-      supervisors.forEach(e => {
-        shifts.push({ employeeId: e.id, type: 'NORMAL_WORK' });
-      });
-
     } else {
-      // Normal Day Rule:
-      // 1 Supervisor (24/7)
-      // 2 Rotating (Luân phiên)
-      // 1 Normal worker
-      // Total 4 people
+      // Normal Day: 1 Supervisor, 2 Rotating, 1 Normal, others Off
+      // Total 4 people working
       
-      // Check if anyone was on 24h duty yesterday
-      const yesterday = addDays(currentDate, -1);
-      const yesterdaySpecial = isSpecialDay(yesterday, config.customHolidays).isSpecial;
-      let offIds: string[] = [];
-      
-      if (yesterdaySpecial) {
-        const yesterdayRotationCycle = Math.floor(differenceInDays(yesterday, rotationStart) / 3);
-        const offIndex1 = yesterdayRotationCycle % rotating.length;
-        const offIndex2 = (yesterdayRotationCycle + 1) % rotating.length;
-        offIds = [rotating[offIndex1].id, rotating[offIndex2].id];
+      // We pick indices starting from rotationCycle to ensure everyone rotates through all roles
+      // Supervisor is the first available person in the rotation sequence
+      let poolIndices = [];
+      for (let i = 0; i < team.length; i++) {
+        poolIndices.push((rotationCycle + i) % team.length);
       }
 
-      // Supervisor (pick one)
-      const supervisorIdx = rotationCycle % supervisors.length;
-      shifts.push({ employeeId: supervisors[supervisorIdx].id, type: 'SUPERVISOR_24_7' });
+      let assignedCount = 0;
+      let supervisorAssigned = false;
+      let rotatingAssigned = 0;
+      let normalAssigned = 0;
 
-      // Rotating people (pick 2 who are not off)
-      let assignedRotating = 0;
-      rotating.forEach((e, idx) => {
-        if (offIds.includes(e.id)) {
-          shifts.push({ employeeId: e.id, type: 'OFF_AFTER_DUTY' });
-        } else if (assignedRotating < 2) {
-          shifts.push({ employeeId: e.id, type: 'ROTATING_DUTY' });
-          assignedRotating++;
-        } else if (assignedRotating === 2) {
-          shifts.push({ employeeId: e.id, type: 'NORMAL_WORK' });
-          assignedRotating++;
+      // First, mark those who MUST be off
+      const currentDayOffIds = [...offIds];
+
+      // Assign roles based on priority and availability
+      poolIndices.forEach((teamIdx) => {
+        const employee = team[teamIdx];
+        
+        if (currentDayOffIds.includes(employee.id)) {
+          shifts.push({ employeeId: employee.id, type: 'OFF_AFTER_DUTY' });
+          return;
+        }
+
+        if (!supervisorAssigned) {
+          shifts.push({ employeeId: employee.id, type: 'SUPERVISOR_24_7' });
+          supervisorAssigned = true;
+          assignedCount++;
+        } else if (rotatingAssigned < 2) {
+          shifts.push({ employeeId: employee.id, type: 'ROTATING_DUTY' });
+          rotatingAssigned++;
+          assignedCount++;
+        } else if (normalAssigned < 1) {
+          shifts.push({ employeeId: employee.id, type: 'NORMAL_WORK' });
+          normalAssigned++;
+          assignedCount++;
         } else {
-          shifts.push({ employeeId: e.id, type: 'OFF' });
+          shifts.push({ employeeId: employee.id, type: 'OFF' });
         }
       });
     }

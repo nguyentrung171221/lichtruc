@@ -16,6 +16,7 @@ interface HolidayManagerProps {
 }
 
 export function HolidayManager({ holidays, onUpdate }: HolidayManagerProps) {
+  if (!Array.isArray(holidays)) return null;
   const [newName, setNewName] = React.useState('');
   const [newDate, setNewDate] = React.useState<Date | undefined>(new Date());
 

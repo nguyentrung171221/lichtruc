@@ -19,7 +19,6 @@ import { Toaster, toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Calendar } from '@/components/ui/calendar';
 import { Label } from '@/components/ui/label';
@@ -27,13 +26,14 @@ import { Label } from '@/components/ui/label';
 import { Employee, CustomHoliday, ScheduleConfig, DaySchedule } from './types';
 import { generateSchedule } from './lib/schedule-logic';
 import { ScheduleCalendar } from './components/ScheduleCalendar';
+import { ScheduleTable } from './components/ScheduleTable';
 import { EmployeeManager } from './components/EmployeeManager';
 import { HolidayManager } from './components/HolidayManager';
 import { cn } from '@/lib/utils';
 
 const DEFAULT_TEAM: Employee[] = [
-  { id: '1', name: 'Nguyễn Văn A', role: 'SUPERVISOR', color: '#3b82f6' },
-  { id: '2', name: 'Trần Thị B', role: 'SUPERVISOR', color: '#10b981' },
+  { id: '1', name: 'Nguyễn Văn A', role: 'ROTATING', color: '#3b82f6' },
+  { id: '2', name: 'Trần Thị B', role: 'ROTATING', color: '#10b981' },
   { id: '3', name: 'Lê Văn C', role: 'ROTATING', color: '#f59e0b' },
   { id: '4', name: 'Phạm Thị D', role: 'ROTATING', color: '#ef4444' },
   { id: '5', name: 'Hoàng Văn E', role: 'ROTATING', color: '#8b5cf6' },
@@ -42,9 +42,19 @@ const DEFAULT_TEAM: Employee[] = [
 ];
 
 export default function App() {
+  const [viewMode, setViewMode] = React.useState<'calendar' | 'table'>('table');
   const [config, setConfig] = React.useState<ScheduleConfig>(() => {
-    const saved = localStorage.getItem('schedule_config');
-    if (saved) return JSON.parse(saved);
+    try {
+      const saved = localStorage.getItem('schedule_config');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && Array.isArray(parsed.team) && parsed.team.length > 0) {
+          return parsed;
+        }
+      }
+    } catch (e) {
+      console.error("Failed to load schedule config", e);
+    }
     return {
       team: DEFAULT_TEAM,
       customHolidays: [],
@@ -55,51 +65,63 @@ export default function App() {
   const [currentMonth, setCurrentMonth] = React.useState(new Date());
   const [schedule, setSchedule] = React.useState<DaySchedule[]>([]);
 
-  // Update schedule whenever config or currentMonth changes
   React.useEffect(() => {
-    const start = startOfMonth(subMonths(currentMonth, 1));
-    const end = endOfMonth(addMonths(currentMonth, 1));
-    const newSchedule = generateSchedule(start, end, config);
-    setSchedule(newSchedule);
-    localStorage.setItem('schedule_config', JSON.stringify(config));
+    try {
+      const start = startOfMonth(subMonths(currentMonth, 1));
+      const end = endOfMonth(addMonths(currentMonth, 1));
+      const newSchedule = generateSchedule(start, end, config);
+      if (Array.isArray(newSchedule)) {
+        setSchedule(newSchedule);
+      } else {
+        setSchedule([]);
+      }
+      localStorage.setItem('schedule_config', JSON.stringify(config));
+    } catch (e) {
+      console.error("Error generating schedule", e);
+      setSchedule([]);
+      toast.error("Có lỗi khi tính toán lịch trực");
+    }
   }, [config, currentMonth]);
 
   const handlePrevMonth = () => setCurrentMonth(subMonths(currentMonth, 1));
   const handleNextMonth = () => setCurrentMonth(addMonths(currentMonth, 1));
 
   const exportToCSV = () => {
-    const headers = ['Ngày', 'Nhân viên', 'Loại ca', 'Ghi chú'];
-    const rows = schedule
-      .filter(day => {
-        const d = new Date(day.date);
-        return d.getMonth() === currentMonth.getMonth() && d.getFullYear() === currentMonth.getFullYear();
-      })
-      .flatMap(day => 
-        day.shifts.map(shift => [
-          day.date,
-          config.team.find(e => e.id === shift.employeeId)?.name || 'Unknown',
-          shift.type,
-          day.holidayName || ''
-        ])
-      );
+    try {
+      const headers = ['Ngày', 'Nhân viên', 'Loại ca', 'Ghi chú'];
+      const rows = schedule
+        .filter(day => {
+          const d = new Date(day.date);
+          return d.getMonth() === currentMonth.getMonth() && d.getFullYear() === currentMonth.getFullYear();
+        })
+        .flatMap(day => 
+          day.shifts.map(shift => [
+            day.date,
+            config.team.find(e => e.id === shift.employeeId)?.name || 'Unknown',
+            shift.type,
+            day.holidayName || ''
+          ])
+        );
 
-    const csvContent = [headers, ...rows].map(e => e.join(",")).join("\n");
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const link = document.createElement("a");
-    const url = URL.createObjectURL(blob);
-    link.setAttribute("href", url);
-    link.setAttribute("download", `lich_truc_${format(currentMonth, 'MM_yyyy')}.csv`);
-    link.style.visibility = 'hidden';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    toast.success('Đã xuất lịch trực ra file CSV');
+      const csvContent = [headers, ...rows].map(e => e.join(",")).join("\n");
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const link = document.createElement("a");
+      const url = URL.createObjectURL(blob);
+      link.setAttribute("href", url);
+      link.setAttribute("download", `lich_truc_${format(currentMonth, 'MM_yyyy')}.csv`);
+      link.style.visibility = 'hidden';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      toast.success('Đã xuất lịch trực ra file CSV');
+    } catch (e) {
+      toast.error("Lỗi khi xuất file CSV");
+    }
   };
 
   return (
-    <TooltipProvider>
-      <div className="min-h-screen bg-slate-50 p-4 md:p-8 font-sans">
-        <div className="max-w-7xl mx-auto space-y-8">
+    <div className="min-h-screen bg-slate-50 p-4 md:p-8 font-sans">
+      <div className="max-w-7xl mx-auto space-y-8">
           {/* Header */}
           <header className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
@@ -157,24 +179,52 @@ export default function App() {
                     </CardTitle>
                     <CardDescription>Xem và quản lý lịch trực hàng ngày</CardDescription>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <Button variant="outline" size="icon" onClick={handlePrevMonth}>
-                      <ChevronLeft className="w-4 h-4" />
-                    </Button>
-                    <Button variant="outline" size="sm" onClick={() => setCurrentMonth(new Date())}>
-                      Hôm nay
-                    </Button>
-                    <Button variant="outline" size="icon" onClick={handleNextMonth}>
-                      <ChevronRight className="w-4 h-4" />
-                    </Button>
+                  <div className="flex items-center gap-4">
+                    <div className="flex bg-slate-100 p-1 rounded-md border">
+                      <Button 
+                        variant={viewMode === 'table' ? 'secondary' : 'ghost'} 
+                        size="sm" 
+                        className="h-7 text-xs"
+                        onClick={() => setViewMode('table')}
+                      >
+                        Dạng bảng
+                      </Button>
+                      <Button 
+                        variant={viewMode === 'calendar' ? 'secondary' : 'ghost'} 
+                        size="sm" 
+                        className="h-7 text-xs"
+                        onClick={() => setViewMode('calendar')}
+                      >
+                        Dạng lịch
+                      </Button>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button variant="outline" size="icon" onClick={handlePrevMonth}>
+                        <ChevronLeft className="w-4 h-4" />
+                      </Button>
+                      <Button variant="outline" size="sm" onClick={() => setCurrentMonth(new Date())}>
+                        Hôm nay
+                      </Button>
+                      <Button variant="outline" size="icon" onClick={handleNextMonth}>
+                        <ChevronRight className="w-4 h-4" />
+                      </Button>
+                    </div>
                   </div>
                 </CardHeader>
                 <CardContent>
-                  <ScheduleCalendar 
-                    currentMonth={currentMonth} 
-                    schedule={schedule} 
-                    team={config.team} 
-                  />
+                  {viewMode === 'calendar' ? (
+                    <ScheduleCalendar 
+                      currentMonth={currentMonth} 
+                      schedule={schedule} 
+                      team={config.team} 
+                    />
+                  ) : (
+                    <ScheduleTable 
+                      currentMonth={currentMonth} 
+                      schedule={schedule} 
+                      team={config.team} 
+                    />
+                  )}
                 </CardContent>
               </Card>
             </TabsContent>
@@ -247,6 +297,5 @@ export default function App() {
         </div>
         <Toaster position="top-right" />
       </div>
-    </TooltipProvider>
   );
 }

@@ -13,6 +13,7 @@ interface EmployeeManagerProps {
 }
 
 export function EmployeeManager({ employees, onUpdate }: EmployeeManagerProps) {
+  if (!Array.isArray(employees)) return null;
   const [newName, setNewName] = React.useState('');
   const [newRole, setNewRole] = React.useState<Role>('ROTATING');
 

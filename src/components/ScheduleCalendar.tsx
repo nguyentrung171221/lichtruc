@@ -1,10 +1,8 @@
 import React from 'react';
-import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameMonth, isToday, parseISO } from 'date-fns';
-import { vi } from 'date-fns/locale';
+import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameMonth, isToday } from 'date-fns';
 import { DaySchedule, Employee, ShiftType } from '../types';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 
 interface ScheduleCalendarProps {
   currentMonth: Date;
@@ -31,6 +29,8 @@ const SHIFT_COLORS: Record<ShiftType, string> = {
 };
 
 export function ScheduleCalendar({ currentMonth, schedule, team }: ScheduleCalendarProps) {
+  if (!Array.isArray(schedule)) return null;
+  
   const monthStart = startOfMonth(currentMonth);
   const monthEnd = endOfMonth(monthStart);
   const days = eachDayOfInterval({ start: monthStart, end: monthEnd });
