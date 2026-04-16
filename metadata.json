@@ -1,0 +1,6 @@
+{
+  "name": "Hệ Thống Quản Lý Lịch Trực",
+  "description": "Ứng dụng sắp xếp lịch trực tự động cho team 7 người với các quy tắc luân phiên và ngày lễ tùy chỉnh.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
