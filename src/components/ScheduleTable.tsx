@@ -98,24 +98,16 @@ export function ScheduleTable({ currentMonth, schedule, team }: ScheduleTablePro
       
       <div className="p-4 bg-slate-50 border-t flex flex-wrap gap-4 text-xs">
         <div className="flex items-center gap-1.5">
-          <div className="w-3 h-3 rounded bg-blue-500"></div>
-          <span>GS: Giám sát 24/7</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <div className="w-3 h-3 rounded bg-orange-500"></div>
-          <span>T: Trực luân phiên</span>
+          <div className="w-3 h-3 rounded bg-red-500"></div>
+          <span>24h: Trực 24h</span>
         </div>
         <div className="flex items-center gap-1.5">
           <div className="w-3 h-3 rounded bg-green-500"></div>
           <span>X: Làm việc bình thường</span>
         </div>
         <div className="flex items-center gap-1.5">
-          <div className="w-3 h-3 rounded bg-red-500"></div>
-          <span>24h: Trực 24h (Lễ/T7/CN)</span>
-        </div>
-        <div className="flex items-center gap-1.5">
           <div className="w-3 h-3 rounded bg-gray-400"></div>
-          <span>N: Nghỉ sau trực</span>
+          <span>N: Nghỉ bù sau trực</span>
         </div>
       </div>
     </div>

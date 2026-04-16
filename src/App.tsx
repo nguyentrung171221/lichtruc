@@ -27,6 +27,7 @@ import { Employee, CustomHoliday, ScheduleConfig, DaySchedule } from './types';
 import { generateSchedule } from './lib/schedule-logic';
 import { ScheduleCalendar } from './components/ScheduleCalendar';
 import { ScheduleTable } from './components/ScheduleTable';
+import { ScheduleStats } from './components/ScheduleStats';
 import { EmployeeManager } from './components/EmployeeManager';
 import { HolidayManager } from './components/HolidayManager';
 import { cn } from '@/lib/utils';
@@ -48,7 +49,7 @@ export default function App() {
       const saved = localStorage.getItem('schedule_config');
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (parsed && Array.isArray(parsed.team) && parsed.team.length > 0) {
+        if (parsed && Array.isArray(parsed.team) && parsed.team.length === 7) {
           return parsed;
         }
       }
@@ -227,6 +228,15 @@ export default function App() {
                   )}
                 </CardContent>
               </Card>
+
+              <ScheduleStats 
+                schedule={schedule.filter(day => {
+                  const d = new Date(day.date);
+                  return d.getMonth() === currentMonth.getMonth() && d.getFullYear() === currentMonth.getFullYear();
+                })}
+                team={config.team}
+                monthName={format(currentMonth, 'MM / yyyy')}
+              />
             </TabsContent>
 
             <TabsContent value="team">
